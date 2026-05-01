@@ -1,5 +1,5 @@
 const state = {
-  apiBase: localStorage.getItem("apiBase") || "http://192.168.1.11:8000",
+  apiBase: "https://apilogistic.phayuk.com",
   token: sessionStorage.getItem("token") || "",
   user: JSON.parse(sessionStorage.getItem("user") || "null"),
   products: [],
@@ -20,8 +20,6 @@ const el = {
   loginError: document.getElementById("loginError"),
   userBadge: document.getElementById("userBadge"),
   logoutBtn: document.getElementById("logoutBtn"),
-  apiBase: document.getElementById("apiBase"),
-  saveApiBase: document.getElementById("saveApiBase"),
   editorWorkspace: document.getElementById("editorWorkspace"),
   salesDayRow: document.getElementById("salesDayRow"),
   salesDayHint: document.getElementById("salesDayHint"),
@@ -47,8 +45,6 @@ const el = {
   cancelSaleEdit: document.getElementById("cancelSaleEdit"),
   salesList: document.getElementById("salesList"),
 };
-
-el.apiBase.value = state.apiBase;
 
 function getTodayIso() {
   const now = new Date();
@@ -346,14 +342,7 @@ function logout() {
   showLogin();
 }
 
-el.saveApiBase.addEventListener("click", async () => {
-  state.apiBase = el.apiBase.value.trim().replace(/\/$/, "");
-  state.salesCacheByDate = {};
-  localStorage.setItem("apiBase", state.apiBase);
-  if (state.token) {
-    await refreshData().catch((err) => alert(err.message));
-  }
-});
+
 
 el.loginForm.addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -634,79 +623,198 @@ function getDayTotals(sales) {
     totalPrice,
     totalDelivery,
     totalQty,
-    grandTotal: totalPrice + totalDelivery,
+    grandTotal: totalPrice - totalDelivery,
   };
 }
 
-function downloadDayReportPdf() {
-  const jsPdfGlobal = window.jspdf;
-  if (!jsPdfGlobal?.jsPDF) {
-    alert("PDF library not loaded yet. Please refresh and try again.");
-    return;
-  }
-
+async function downloadDayReportImage() {
   if (state.sales.length === 0) {
     alert("No sales data for selected day.");
     return;
   }
 
-  const { jsPDF } = jsPdfGlobal;
-  const doc = new jsPDF({ orientation: "landscape", unit: "pt", format: "a4" });
   const totals = getDayTotals(state.sales);
-
-  doc.setFontSize(16);
-  doc.text(`Date: ${state.selectedSalesDate}`, 40, 62);
-
   const rows = state.sales;
-  const bodyRows = rows.map((sale, index) => {
-    const items = sale.product_items.length
+
+  const columns = [
+    { key: "no", label: "N.O", width: 70, align: "center" },
+    { key: "destination", label: "Destination", width: 360, align: "left" },
+    { key: "status", label: "Status", width: 170, align: "left" },
+    { key: "price", label: "Price (USD)", width: 180, align: "right" },
+    { key: "qty", label: "QTY", width: 90, align: "center" },
+    { key: "delivery", label: "Delivery Fee", width: 180, align: "right" },
+    { key: "method", label: "Method", width: 180, align: "left" },
+    { key: "items", label: "Items", width: 620, align: "left" },
+  ];
+
+  const margin = 28;
+  const tableWidth = columns.reduce((sum, col) => sum + col.width, 0);
+  const baseFont = 20;
+  const lineHeight = 28;
+  const cellPadX = 10;
+  const cellPadY = 8;
+  const titleHeight = 52;
+  const subtitleHeight = 38;
+  const headerHeight = 42;
+  const footerHeight = 44;
+
+  const canvas = document.createElement("canvas");
+  const ctx = canvas.getContext("2d");
+  if (!ctx) {
+    alert("Your browser does not support canvas export.");
+    return;
+  }
+
+  const fontFamily = "'Noto Sans Khmer','Khmer OS','Segoe UI',Arial,sans-serif";
+  ctx.font = `${baseFont}px ${fontFamily}`;
+
+  function wrapText(text, maxWidth) {
+    const source = String(text || "-");
+    const words = source.split(/\s+/).filter(Boolean);
+    if (words.length === 0) {
+      return ["-"];
+    }
+
+    const lines = [];
+    let current = "";
+    for (const word of words) {
+      const candidate = current ? `${current} ${word}` : word;
+      if (ctx.measureText(candidate).width <= maxWidth || !current) {
+        current = candidate;
+      } else {
+        lines.push(current);
+        current = word;
+      }
+    }
+    if (current) {
+      lines.push(current);
+    }
+    return lines;
+  }
+
+  const preparedRows = rows.map((sale, index) => {
+    const qtySum = sale.product_items.reduce((sum, item) => sum + Number(item.qty || 0), 0);
+    const itemsText = sale.product_items.length
       ? sale.product_items.map((item) => `${item.product_name} x${item.qty}`).join(", ")
       : "-";
 
-    const qtySum = sale.product_items.reduce((sum, item) => sum + Number(item.qty || 0), 0);
+    const values = {
+      no: String(index + 1),
+      destination: sale.delivery_destination || "-",
+      status: sale.delivery_status || "-",
+      price: formatMoney(sale.total_price),
+      qty: String(qtySum),
+      delivery: formatMoney(sale.delivery_price),
+      method: sale.delivery_type || "-",
+      items: itemsText,
+    };
 
-    return [
-      String(index + 1),
-      sale.delivery_destination,
-      sale.delivery_status,
-      formatMoney(sale.total_price),
-      String(qtySum),
-      formatMoney(sale.delivery_price),
-      sale.delivery_type,
-      items,
-    ];
+    const wrapped = {};
+    let maxLines = 1;
+    for (const col of columns) {
+      const innerWidth = col.width - cellPadX * 2;
+      wrapped[col.key] = wrapText(values[col.key], innerWidth);
+      maxLines = Math.max(maxLines, wrapped[col.key].length);
+    }
+
+    return {
+      wrapped,
+      height: Math.max(40, maxLines * lineHeight + cellPadY * 2),
+      muted: sale.delivery_status !== "Success",
+    };
   });
 
-  doc.autoTable({
-    startY: 80,
-    head: [["N.O", "Destination", "Status", "Price (USD)", "QTY", "Delivery Fee", "Method", "Items"]],
-    body: bodyRows,
-    foot: [
-      [
-        { content: "Totals", colSpan: 3, styles: { fontStyle: "bold" } },
-        { content: formatMoney(totals.totalPrice), styles: { fontStyle: "bold" } },
-        { content: String(totals.totalQty), styles: { fontStyle: "bold" } },
-        { content: formatMoney(totals.totalDelivery), styles: { fontStyle: "bold" } },
-        { content: `Grand: ${formatMoney(totals.grandTotal)}`, colSpan: 2, styles: { fontStyle: "bold" } },
-      ],
-    ],
-    styles: { fontSize: 9, cellPadding: 5 },
-    didParseCell: function (data) {
-      // grey out non-success rows in PDF
-      if (data.section === "body" && typeof data.row.index === "number") {
-        const sale = rows[data.row.index];
-        if (sale && sale.delivery_status !== "Success") {
-          data.cell.styles.textColor = [138, 138, 138];
-        }
+  const rowsHeight = preparedRows.reduce((sum, row) => sum + row.height, 0);
+  const canvasWidth = tableWidth + margin * 2;
+  const canvasHeight = margin * 2 + titleHeight + subtitleHeight + headerHeight + rowsHeight + footerHeight;
+
+  canvas.width = canvasWidth;
+  canvas.height = canvasHeight;
+
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, canvasWidth, canvasHeight);
+
+  ctx.fillStyle = "#111111";
+  ctx.font = `bold 36px ${fontFamily}`;
+  ctx.textAlign = "left";
+  ctx.textBaseline = "top";
+  let y = margin;
+  const xStart = margin;
+  ctx.fillText("Daily Sales Report", xStart, y);
+  y += titleHeight;
+
+  ctx.font = `bold 24px ${fontFamily}`;
+  ctx.fillText(`Date: ${state.selectedSalesDate}`, xStart, y);
+  y += subtitleHeight;
+
+  ctx.fillStyle = "#0d6a5d";
+  ctx.fillRect(xStart, y, tableWidth, headerHeight);
+
+  ctx.font = `bold ${baseFont}px ${fontFamily}`;
+  ctx.fillStyle = "#ffffff";
+  ctx.textBaseline = "middle";
+
+  let x = xStart;
+  for (const col of columns) {
+    ctx.strokeStyle = "#d7dfdb";
+    ctx.strokeRect(x, y, col.width, headerHeight);
+    ctx.textAlign = col.align === "right" ? "right" : col.align === "center" ? "center" : "left";
+    const tx = col.align === "right" ? x + col.width - cellPadX : col.align === "center" ? x + col.width / 2 : x + cellPadX;
+    ctx.fillText(col.label, tx, y + headerHeight / 2);
+    x += col.width;
+  }
+
+  y += headerHeight;
+  ctx.font = `${baseFont}px ${fontFamily}`;
+
+  for (const row of preparedRows) {
+    x = xStart;
+    const rowTextColor = row.muted ? "#8a8a8a" : "#111111";
+    for (const col of columns) {
+      ctx.strokeStyle = "#d9d9d9";
+      ctx.strokeRect(x, y, col.width, row.height);
+      ctx.fillStyle = rowTextColor;
+      ctx.textAlign = col.align === "right" ? "right" : col.align === "center" ? "center" : "left";
+      ctx.textBaseline = "top";
+      const tx = col.align === "right" ? x + col.width - cellPadX : col.align === "center" ? x + col.width / 2 : x + cellPadX;
+      const lines = row.wrapped[col.key];
+      for (let i = 0; i < lines.length; i += 1) {
+        const ty = y + cellPadY + i * lineHeight;
+        ctx.fillText(lines[i], tx, ty);
       }
-    },
-    headStyles: { fillColor: [13, 106, 93] },
-    footStyles: { fillColor: [243, 248, 246], textColor: [31, 43, 34], fontStyle: "bold" },
-    margin: { left: 30, right: 30 },
-  });
+      x += col.width;
+    }
+    y += row.height;
+  }
 
-  const fileName = `daily-sales-${state.selectedSalesDate}.pdf`;
-  doc.save(fileName);
+  ctx.fillStyle = "#f8fbfa";
+  ctx.fillRect(xStart, y, tableWidth, footerHeight);
+  ctx.strokeStyle = "#d9d9d9";
+  ctx.strokeRect(xStart, y, tableWidth, footerHeight);
+
+  const totalsText = `Totals | Price: ${formatMoney(totals.totalPrice)} | QTY: ${totals.totalQty} | Delivery: ${formatMoney(
+    totals.totalDelivery
+  )} | Grand: ${formatMoney(totals.grandTotal)}`;
+  ctx.font = `bold ${baseFont}px ${fontFamily}`;
+  ctx.fillStyle = "#1f2b22";
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  ctx.fillText(totalsText, xStart + cellPadX, y + footerHeight / 2);
+
+  canvas.toBlob((blob) => {
+    if (!blob) {
+      alert("Failed to generate image.");
+      return;
+    }
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `daily-sales-${state.selectedSalesDate}.png`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  }, "image/png");
 }
 
 el.buildReportBtn.addEventListener("click", () => {
@@ -715,7 +823,7 @@ el.buildReportBtn.addEventListener("click", () => {
 });
 
 el.downloadPdfBtn.addEventListener("click", () => {
-  downloadDayReportPdf();
+  downloadDayReportImage();
   flashSuccess(el.downloadPdfBtn);
 });
 

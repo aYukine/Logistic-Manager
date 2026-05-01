@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Logistic Manager</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="background-shapes" aria-hidden="true">
+      <span class="shape shape-a"></span>
+      <span class="shape shape-b"></span>
+      <span class="shape shape-c"></span>
+    </div>
+
+    <main class="shell">
+      <section id="loginView" class="panel auth-panel">
+        <h1>Logistic Manager</h1>
+        <p class="subtitle">Track local stock, deliveries, and sales with role-based access.</p>
+
+        <form id="loginForm" class="form-grid">
+          <label>
+            Username
+            <input id="username" type="text" required minlength="3" />
+          </label>
+          <label>
+            Password
+            <input id="password" type="password" required minlength="6" />
+          </label>
+          <button type="submit">Sign In</button>
+        </form>
+
+        <p class="hint">Default users: editor/editor123 and viewer/viewer123</p>
+        <p id="loginError" class="error"></p>
+      </section>
+
+      <section id="appView" class="hidden">
+        <header class="topbar panel">
+          <div>
+            <h2>Delivery Control Panel</h2>
+            <p id="userBadge" class="subtitle"></p>
+          </div>
+          <div class="topbar-actions">
+            <input id="apiBase" value="http://127.0.0.1:8000" />
+            <button id="saveApiBase" class="secondary">Apply API URL</button>
+            <button id="logoutBtn" class="danger">Logout</button>
+          </div>
+        </header>
+
+        <section id="editorWorkspace" class="grid two-col">
+          <article class="panel">
+            <h3>Products</h3>
+            <form id="productForm" class="inline-form">
+              <input id="productName" type="text" placeholder="Product name" required />
+              <button id="productSubmit" type="submit">Add Product</button>
+              <button id="cancelProductEdit" type="button" class="secondary hidden">Cancel Edit</button>
+            </form>
+            <div id="productsList" class="list"></div>
+          </article>
+
+          <article class="panel">
+            <h3>Sales</h3>
+            <form id="saleForm" class="form-grid compact">
+              <label>
+                Delivery Date
+                <input id="saleDate" type="date" />
+              </label>
+              <label>
+                Destination
+                <input id="saleDestination" type="text" required />
+              </label>
+              <label>
+                Delivery Type
+                <input id="saleType" list="saleTypeList" required />
+                <datalist id="saleTypeList"></datalist>
+              </label>
+              <label>
+                Delivery Status
+                <select id="saleStatus" required>
+                  <option>Success</option>
+                  <option>Not success</option>
+                </select>
+              </label>
+              <label>
+                Total Price
+                <input id="saleTotal" type="number" step="0.01" min="0" required />
+              </label>
+              <label>
+                Delivery Price
+                <input id="saleDeliveryPrice" type="number" step="0.01" min="0" value="2.5" required />
+              </label>
+
+              <fieldset>
+                <legend>Products in this sale</legend>
+                <div id="saleProductOptions" class="qty-grid"></div>
+              </fieldset>
+
+              <div class="inline-form">
+                <button id="saleSubmit" type="submit">Create Sale</button>
+                <button id="cancelSaleEdit" type="button" class="secondary hidden">Cancel Edit</button>
+              </div>
+            </form>
+          </article>
+        </section>
+
+        <section class="panel">
+          <h3>All Sales</h3>
+          <div id="salesDayRow" class="day-row"></div>
+          <p id="salesDayHint" class="hint"></p>
+          <div id="salesList" class="list"></div>
+
+          <div class="report-actions">
+            <button id="buildReportBtn" class="secondary" type="button">Build Day Table</button>
+            <button id="downloadPdfBtn" type="button">Download PDF</button>
+          </div>
+          <div id="reportWrap" class="report-wrap hidden"></div>
+        </section>
+      </section>
+    </main>
+
+    <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js"></script>
+    <script src="./app.js" defer></script>
+  </body>
+</html>

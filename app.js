@@ -1,5 +1,8 @@
 const state = {
-  apiBase: "https://apilogistic.phayuk.com",
+  apiBase:
+    window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1"
+      ? "http://localhost:8062"
+      : "https://apilogistic.phayuk.com",
   token: sessionStorage.getItem("token") || "",
   user: JSON.parse(sessionStorage.getItem("user") || "null"),
   products: [],
@@ -29,6 +32,7 @@ const el = {
 
   productForm: document.getElementById("productForm"),
   productName: document.getElementById("productName"),
+  productStock: document.getElementById("productStock"),
   productSubmit: document.getElementById("productSubmit"),
   cancelProductEdit: document.getElementById("cancelProductEdit"),
   productsList: document.getElementById("productsList"),
@@ -125,9 +129,16 @@ function getProductItemsFromForm() {
 
 function renderProducts() {
   el.productsList.innerHTML = "";
+  const viewerProductsList = document.getElementById("viewerProductsList");
+  if (viewerProductsList) {
+    viewerProductsList.innerHTML = "";
+  }
 
   if (state.products.length === 0) {
     el.productsList.innerHTML = `<div class="item"><small>No products yet.</small></div>`;
+    if (viewerProductsList) {
+      viewerProductsList.innerHTML = `<div class="item"><small>No products yet.</small></div>`;
+    }
     return;
   }
 
@@ -140,15 +151,29 @@ function renderProducts() {
            <button data-action="edit" data-id="${product.product_id}" class="secondary">Edit</button>
            <button data-action="delete" data-id="${product.product_id}" class="danger">Delete</button>
          </div>`
-      : `<small>Viewer mode</small>`;
+      : "";
 
-    item.innerHTML = `
+    const html = `
       <div>
         <strong>${escapeHtml(product.product_name)}</strong>
+        <small>Stock: ${Number(product.stock_qty || 0)}</small>
       </div>
       ${actions}
     `;
-    el.productsList.appendChild(item);
+
+    // Render to editor list
+    const editorItem = document.createElement("div");
+    editorItem.className = "item";
+    editorItem.innerHTML = html;
+    el.productsList.appendChild(editorItem);
+
+    // Render to viewer list
+    if (viewerProductsList) {
+      const viewerItem = document.createElement("div");
+      viewerItem.className = "item";
+      viewerItem.innerHTML = html;
+      viewerProductsList.appendChild(viewerItem);
+    }
   });
 
   el.saleProductOptions.innerHTML = state.products
@@ -190,7 +215,7 @@ function renderSales() {
            <button data-sale-action="edit" data-id="${sale.sale_id}" class="secondary">Edit</button>
            <button data-sale-action="delete" data-id="${sale.sale_id}" class="danger">Delete</button>
          </div>`
-      : `<small>Viewer mode</small>`;
+      : "";
 
     item.innerHTML = `
       <div>
@@ -198,7 +223,7 @@ function renderSales() {
         <small>
           ${sale.delivery_type} | ${sale.delivery_status}<br/>
           Total: ${formatMoney(sale.total_price)} | Delivery: ${formatMoney(sale.delivery_price)}<br/>
-          Items: ${productText}
+          <strong>Products:</strong> ${productText}
         </small>
       </div>
       ${actions}
@@ -252,6 +277,7 @@ function setEditorUiState() {
 function resetProductForm() {
   state.editingProductId = null;
   el.productForm.reset();
+  el.productStock.value = "0";
   el.productSubmit.textContent = "Add Product";
   el.cancelProductEdit.classList.add("hidden");
 }
@@ -268,10 +294,9 @@ function resetSaleForm() {
 }
 
 async function refreshData() {
-  if (isEditor()) {
-    state.products = await api("/products");
-    renderProducts();
-  }
+  // Always load products for both editors and viewers
+  state.products = await api("/products");
+  renderProducts();
 
   // always refresh delivery types for the datalist
   try {
@@ -327,6 +352,13 @@ function showApp() {
   el.appView.classList.remove("hidden");
   el.userBadge.textContent = `Signed in as ${state.user.username} (${state.user.user_priv})`;
   el.editorWorkspace.classList.toggle("hidden", !isEditor());
+  
+  // Show viewer products section only for viewers
+  const viewerProducts = document.getElementById("viewerProducts");
+  if (viewerProducts) {
+    viewerProducts.classList.toggle("hidden", isEditor());
+  }
+  
   renderSalesDayRow();
   setEditorUiState();
 }
@@ -375,7 +407,10 @@ el.logoutBtn.addEventListener("click", logout);
 el.productForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   try {
-    const payload = { product_name: el.productName.value.trim() };
+    const payload = {
+      product_name: el.productName.value.trim(),
+      stock_qty: Number(el.productStock.value || 0),
+    };
     if (state.editingProductId) {
       await api(`/products/${state.editingProductId}`, {
         method: "PUT",
@@ -410,6 +445,7 @@ el.productsList.addEventListener("click", async (event) => {
   if (action === "edit") {
     state.editingProductId = id;
     el.productName.value = target.product_name;
+    el.productStock.value = String(target.stock_qty ?? 0);
     el.productSubmit.textContent = "Save Product";
     el.cancelProductEdit.classList.remove("hidden");
   }

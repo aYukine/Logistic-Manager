@@ -46,9 +46,10 @@
 
         <section id="editorWorkspace" class="grid two-col">
           <article class="panel">
-            <h3>Products</h3>
+            <h3>Manage Products</h3>
             <form id="productForm" class="inline-form">
               <input id="productName" type="text" placeholder="Product name" required />
+              <input id="productStock" type="number" min="0" step="1" value="0" placeholder="Amount" required />
               <button id="productSubmit" type="submit">Add Product</button>
               <button id="cancelProductEdit" type="button" class="secondary hidden">Cancel Edit</button>
             </form>
@@ -98,6 +99,11 @@
               </div>
             </form>
           </article>
+        </section>
+
+        <section id="viewerProducts" class="panel">
+          <h3>Products</h3>
+          <div id="viewerProductsList" class="list"></div>
         </section>
 
         <section class="panel">
